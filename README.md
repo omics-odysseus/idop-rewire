@@ -1,152 +1,108 @@
 # idop-rewire
 
-**How different are two networks, and where do they differ?** A gene can keep the same partners and total outgoing weight while shifting its influence between targets. idop-rewire measures that redistribution, follows it along a shared expression index (EI) and links individual paths to the fitted contributions on each edge.
+**Five-term decomposition of qdODE network rewiring and persistent GLMY path homology**
 
-In the [Boechera leaf and root example](https://github.com/Yu-Wang-0923/idopNetworkAPP/tree/4b75602e3c5f9831fd9e59c9adea1323ec904936/examples/bioinformatics_2026), **M4 → M5** contributes most to the distance at log(1 + EI) ≈ 4.319. A one-dimensional barcode interval there is represented by five other edges on two routes:
+Jiaqi Tang · Version 0.3.0 · [Software series](https://doi.org/10.5281/zenodo.25317578) · [Mathematical appendix](docs/Mathematical-appendix.md) · [Numerical study](docs/Numerical-study.md)
 
-- **M3 → M5 → M4**
-- **M3 → M1 → M6 → M4**
+Compensating changes in upstream inputs can leave the net contribution to a target gene unchanged. **idop-rewire** compares the contribution of each source across two cell populations using quasi-dynamic ordinary differential equations (qdODEs). It partitions the integrated change at each target and traces each component through a directed network by persistent path homology.
 
-The interval opens when M5 → M4 enters and closes when M1 → M4 enters. Exchanging the complete profiles of these two incoming edges in both groups leaves the distance (0.5462) and the top edge unchanged at that position, but the interval disappears.
+## Functional decomposition
 
-## Start with two networks
+For target $j$, let $X_j,Y_j$ denote the two source-by-coordinate matrices of signed input contributions on the common expression-index interval, with columns weighted by the square roots of normalized quadrature weights. The target discrepancy admits the nonnegative partition
 
-A gene can keep the same partners and total outgoing weight while shifting its influence from one target to another. In this simulated example, A shifts from 3:1 to 1:3 and B shifts in the opposite direction. Every gene keeps its in-degree, out-degree and total incoming and outgoing weights.
+$$
+D_j^2=\|X_j-Y_j\|_F^2
+=F_{\rm strength}+F_{\rm balance}+F_{\rm shape}
++F_{\rm source}+F_{\rm polarity}.
+$$
 
-For edge tables, use [network_score.py](network_score.py) with NumPy and pandas.
+| Component | Estimand |
+|---|---|
+| Strength | Squared difference in total incoming amplitude |
+| Balance | Residual redistribution of relative amplitudes after accounting for eligible cross-source overlap |
+| Shape | Discrepancy between amplitude-based overlap and realized profile alignment |
+| Source | Twice the maximum absolute inner-product gain under one-to-one assignment of released inputs |
+| Polarity | Signed-to-absolute overlap discrepancy for identity-aligned inputs, multiplied by two |
 
-```python
-import pandas as pd
-from network_score import score_networks
+For a given source, let $u$ and $v$ denote its row norms normalized by the respective target Frobenius norms. The default `contrast` rule assigns the following amplitude from the larger side to the pool eligible for cross-source matching:
 
-edges = pd.DataFrame([
-    ("A", "C", 3, 1),
-    ("A", "D", 1, 3),
-    ("B", "C", 1, 3),
-    ("B", "D", 3, 1),
-    ("E", "F", 2, 2),
-], columns=["source", "target", "ref", "case"])
+$$
+r(u,v)=\frac{[(u-v)^2-4uv]_+}{u+v},\qquad r(0,0)=0.
+$$
 
-s = score_networks(edges, genes=list("ABCDEF"))
-print(round(s.D, 3))  # 0.4
-print(s.genes[["in", "out", "total"]])
-print(s.edges[["source", "target", "delta", "share"]])
-```
+For $u,v>0$, a source becomes eligible for matching when $\max(u,v)/\min(u,v)>3+2\sqrt2$. This ratio corresponds to the Hellinger bisector between equal relative amplitude and unilateral support. The [mathematical appendix](docs/Mathematical-appendix.md) derives the unique release law under this prototype criterion and affine calibration in squared contrast.
 
-A and B account for the outgoing shift, C and D for the incoming shift. Averaging the two perspectives assigns 25% of the change to each of these four genes.
+## Directed path attribution
 
-Use the same genes and weight definition in both networks. Include isolated genes in the gene list. Supply one row per directed pair, using zero for a missing edge. Each network needs a nonzero total absolute weight after removing self-loops.
+For a directed input $e$, mask its contribution in both fitted populations and recompute the affected target's decomposition. For each component $k$, let $\Delta_k(e)$ denote the full score minus the masked score. Then
 
-## Start with single cells
+$$
+\sum_k\Delta_k(e)=\|X_{j,e}-Y_{j,e}\|_2^2 .
+$$
 
-After [setup](#setup), pass two cell-by-gene count matrices with the same gene panel. Dense arrays, pandas DataFrames and SciPy sparse matrices are supported. These counts are simulated.
+The total layer uses the integrated squared discrepancy of each edge. The five component layers use $|\Delta_k(e)|$, with signed sensitivities retained in the edge table. Positive weights enter in ascending order, with ties entering together. Regular path homology over $\mathbb F_2$ yields intervals and representative cycles through degree two.
 
-```python
-import numpy as np
-from shared_static import fit_static
-from pipeline import compare, ei_profile, profile_table
+In GSE181919, two routes from KRT19 to CDH1 form a degree-one representative in the source-replacement layer. Masking all five steps jointly yields a source sensitivity of 0.107281. Summing the single-edge sensitivities yields 0.143450, illustrating the nonadditivity of source replacement. The [numerical study](docs/Numerical-study.md) reconstructs this comparison from the [interval](results/intervals.csv) and [edge](results/edges.csv) tables.
 
-rng = np.random.default_rng(34)
-genes = list("ABCDEFGH")
-x, y = rng.poisson(0.6, size=(2, 512, len(genes)))
+## Installation and analysis
 
-ref = fit_static(x, genes, lasso_alpha=0.05)
-case = fit_static(y, genes, lasso_alpha=0.05)
-out = compare(ref, case)
-print(round(out.score.D, 4))
-print(out.score.genes.head())
-print(ei_profile(out).head())
-print(profile_table(out).head())
-```
-
-[SharedStatic](shared_static.py) reuses one integrated basis across targets in a first-order monotone fit. Each retained observation enters the loss at its own EI coordinate. Higher orders and pruning use the upstream solver. For precomputed inputs, `shared_static.compare_static(ref, case, **fit_options)` accepts a tuple of (sampled curves, observations, power parameters) for each group.
-
-The original idop-fast route remains available as `pipeline.fit_panel`. Its optional variant `fit_tie_mean` retains all cells in the power-law fit, then averages each gene's transformed responses at identical EI positions before interpolation. Reversing and shuffling 16 simulated count matrices gave D = 0 in all 32 comparisons with this option.
-
-```python
-import numpy as np
-from pipeline import fit_tie_mean, compare
-
-rng = np.random.default_rng(34)
-genes = list("ABCDEFGH")
-x = rng.poisson(0.6, size=(512, len(genes)))
-a = fit_tie_mean(x, genes)
-b = fit_tie_mean(x[rng.permutation(len(x))], genes)
-print(compare(a, b).score.D)  # 0.0
-```
-
-## Start with fitted curves
-
-This small synthetic example has the same normalized mean weights in both networks, but opposite signs at the middle position. Each key is a directed pair and each value is a signed contribution curve.
-
-```python
-from pipeline import Panel, compare, at_positions
-
-genes = list("ABCDE")
-axis = [0., 1., 2.]  # log(1 + EI)
-pairs = ["AB", "BC", "AD", "DE", "EC", "DC"]
-
-def make_panel(sign):
-    curves = {tuple(edge): [0, sign * i, 2 * i] for i, edge in enumerate(pairs, 1)}
-    return Panel.from_curves(genes, axis, curves)
-
-out = compare(make_panel(1), make_panel(-1))
-print(out.score.D)  # 0.0
-for k, t, point in at_positions(out):
-    if point is None:
-        continue
-    print(t, round(point.score.D, 3))
-    for rep in point.representatives:
-        if rep.dimension == 1:
-            steps = point.edges_for(rep)
-            print(steps[["source", "target", "D_part"]])
-            edge = steps.iloc[0]
-            print(out.curve(edge.source, edge.target))
-```
-
-Use the same ordered nodes and grid length in both groups. For different grid ranges, `compare` interpolates onto their overlap and subtracts each contribution at the new starting point. Reuse a fitted panel across comparisons.
-
-## Reading the results
-
-1. **Overall D.** Compare signed edge weights averaged on the shared grid. Divide each network's weights by their total absolute mass. Half the sum of absolute differences between normalized weights gives D, between 0 and 1.
-2. **Edges and nodes.** In `out.score.edges`, `delta` is the raw case-minus-reference difference and `D_part` is the contribution to D. Contributions sum to D. Nodes are ranked by the mean of their incoming and outgoing contribution percentages.
-3. **Position-specific D(EI).** `ei_profile(out)` applies the distance to each position before averaging, without refitting or computing new barcodes. A position with zero non-self mass in either network has no score. Overall D and the mean of D(EI) are different quantities.
-4. **Paths and barcodes.** At each position, `at_positions(out)` adds edges by increasing positive `D_part`, with ties entering together. Intervals span thresholds within one position. `profile_table(out)` summarizes the intervals and final Betti numbers. A finite interval can occur even when the final Betti number is zero.
-
-## Benchmark
-
-With 88 paired plants, the average rewiring graph had no one-dimensional interval. Four of the 29 scorable positions did. Among 26 within-target exchanges preserving overall and position-specific distance and the leading edges, 14 changed the one-dimensional interval count at one or more positions.
-
-On the same upstream data, shared integration plus idop-glmy was faster in 38 of 40 matched single-threaded runs. Median runtime fell from 4.138 to 3.091 s for the 84-OTU leaf network and from 1.934 to 1.743 s for the paired six-module workflow. Both implementations used the same comparison code in the paired task. Checked weights, contribution curves, interval endpoints and representatives matched exactly.
-
-## Setup
-
-For edge tables alone, use NumPy and pandas. For all examples use Python 3.10+ and the [idop-fast v0.1.1](https://github.com/omics-odysseus/idop-fast/tree/v0.1.1), [idop-glmy v0.1.0](https://github.com/omics-odysseus/idop-glmy/tree/v0.1.0) and [idopNetworkAPP 4b75602e](https://github.com/Yu-Wang-0923/idopNetworkAPP/tree/4b75602e3c5f9831fd9e59c9adea1323ec904936) numerical sources. From a fresh copy of this directory in a Python environment:
+Python 3.11 or later. From the source directory:
 
 ```sh
-python -m pip install "numpy>=1.26" "pandas>=2" "scipy>=1.13" "scikit-learn>=1.7" "cvxpy>=1.6"
-git clone --branch v0.1.1 --depth 1 https://github.com/omics-odysseus/idop-fast.git
-git clone --branch v0.1.0 --depth 1 https://github.com/omics-odysseus/idop-glmy.git
-git clone --filter=blob:none --no-checkout https://github.com/Yu-Wang-0923/idopNetworkAPP.git
-git -C idopNetworkAPP checkout 4b75602e3c5f9831fd9e59c9adea1323ec904936 -- packages/idopnetwork/src/idopnetwork/__init__.py packages/idopnetwork/src/idopnetwork/curve_fitting packages/idopnetwork/src/idopnetwork/network/construction.py packages/idopnetwork/src/idopnetwork/network/static_idop.py packages/idopnetwork/src/idopnetwork/network/_monotone_solver.py
+python -m pip install .
+python -m idop_rewire
 ```
 
-On Linux or macOS:
+The executable example fits two synthetic populations of 80 cells each. Source replacement accounts for approximately 76.96% of the squared discrepancy at target B in the reference environment.
+
+```python
+from idop_rewire import PARTS, run, trace
+from idop_rewire.__main__ import counts
+
+genes = ["A", "B", "C", "D"]
+fit = run([counts(8), counts(58)], genes)
+print(fit.scores[[*PARTS, "total"]])
+
+result = trace(fit, max_paths=120_000)
+print(result.betti.groupby("layer")[["b0", "b1", "b2"]].max())
+print(result.profile().tail())
+
+for rep in result.representatives:
+    if rep.layer == "source" and rep.dimension == 1:
+        print(rep.paths, result.edges_for(rep), result.effect(rep))
+        print(result.curve(*rep.steps()[0]))
+        break
+```
+
+For empirical analyses, replace the two generated matrices with nonnegative cell-by-gene arrays for a common panel. NumPy arrays and SciPy sparse matrices follow the supplied gene order; labelled pandas frames are aligned by column name. The populations may differ in size and must overlap in expression-index range.
+
+- `run` estimates both networks, screens endpoint constraints for KKT verification, aligns the curves and returns target-level attributions. Set `mode="full"` to bypass endpoint screening.
+- `trace` computes the selected filtrations without refitting. Use `layers=("total", "source")` for a subset or `representatives=False` for intervals and Betti curves alone. The default `max_paths=100_000` bounds the number of elementary paths through degree `max_dim + 1` before branch reduction.
+- `analyze` combines the two operations. `split(X, Y)` accepts a single pair of preweighted source-by-coordinate matrices.
+
+The [v0.2.0 interfaces](https://github.com/omics-odysseus/idop-rewire/tree/v0.2.0#setup) retain their pointwise normalized statistic and original dependencies.
+
+## Numerical evaluation
 
 ```sh
-src="$PWD/idopNetworkAPP/packages/idopnetwork/src"
-export PYTHONPATH="$PWD/idop-fast:$PWD/idop-glmy:$src:$src/idopnetwork/network"
-python -m unittest test_network_score test_pipeline
+python -m unittest test_rewire test_threshold
+python replay.py
 ```
 
-On Windows PowerShell:
+Calibrated contrast and strict identity locking each recovered the generating mechanism in 28,662 of 30,000 simulated pairs (95.54%). In the 6,000 source-exchange pairs, adding bilateral residuals of relative amplitude $10^{-6}$ left the recovery count at 5,675 under calibrated contrast. Strict locking yielded zero correct assignments after perturbation.
 
-```powershell
-$src = "$PWD/idopNetworkAPP/packages/idopnetwork/src"
-$env:PYTHONPATH = "$PWD/idop-fast;$PWD/idop-glmy;$src;$src/idopnetwork/network"
-python -m unittest test_network_score test_pipeline
+The [calibration study](results/thresholds.csv) compares 14 settings. The single-cell analyses report [target-level decompositions](results/targets.csv) and [filtration summaries](results/layers.csv) for three contrasts.
+
+## Attribution and licensing
+
+The estimator adapts [Yu Wang's idopNetworkAPP](https://github.com/Yu-Wang-0923/idopNetworkAPP) and [idop-fast](https://github.com/omics-odysseus/idop-fast). Persistent path computation builds on [idop-glmy](https://github.com/omics-odysseus/idop-glmy) and idopNetworkAPP. The SciPy 1.16.3 SLSQP adapter incorporates BSD-licensed code. The [license file](LICENSE) reproduces the MIT and BSD-3-Clause notices.
+
+## Formal results
+
+[Rewiring.lean](proofs/Rewiring.lean) comprises 25 declarations covering endpoint complementarity, geometric calibration, the five-term partition, joint masking, nonnegativity and cycle–boundary intersection. The [proof index](docs/Mathematical-appendix.md#6-formal-correspondence) relates each declaration to its mathematical hypotheses.
+
+Run the complete module with the Lean 4.24.0 standard library:
+
+```sh
+lean -j 1 proofs/Rewiring.lean
 ```
-
-Shared integration adapts code from Yu Wang's idopNetworkAPP. The upstream copyright and MIT permission notice are retained in [LICENSE](LICENSE).
-
-Jiaqi Tang · [Cite the software](https://doi.org/10.5281/zenodo.25317578)

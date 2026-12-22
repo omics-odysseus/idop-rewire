@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "idop-rewire"
+version = "0.3.0"
+description = "Five-term decomposition of qdODE network rewiring and persistent GLMY path homology"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{name = "Jiaqi Tang"}]
+license = "MIT AND BSD-3-Clause"
+license-files = ["LICENSE"]
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2",
+    "scipy>=1.16",
+    "scikit-learn>=1.3",
+    "cvxpy>=1.5",
+    "threadpoolctl>=3"
+]
+
+[tool.setuptools]
+packages = ["idop_rewire"]
+
+[project.urls]
+Repository = "https://github.com/omics-odysseus/idop-rewire"
+Archive = "https://doi.org/10.5281/zenodo.25317578"
+
+[tool.setuptools.data-files]
+"share/idop-rewire/proofs" = ["proofs/*.lean"]
+"share/idop-rewire/docs" = ["docs/*.md"]
+"share/idop-rewire/results" = ["results/*.csv"]
