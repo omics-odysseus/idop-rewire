@@ -5,7 +5,7 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 
-from . import _fit, _kkt
+from . import _fit, _kkt, _regularize
 from .matching import weighted
 
 
@@ -23,9 +23,10 @@ class Network:
     replayed: list
     nodes: np.ndarray
     matching: str = "contrast"
+    diagnostics: pd.DataFrame | None = None
 
 
-def _group(counts, names, group, mode, audit, raw, selected, zeros):
+def _group(counts, names, group, mode, audit, raw, selected, zeros, solver, info):
     p = len(names)
     if isinstance(counts, pd.DataFrame):
         if not counts.columns.is_unique or len(counts.columns) != p or not counts.columns.isin(names).all():
@@ -34,6 +35,7 @@ def _group(counts, names, group, mode, audit, raw, selected, zeros):
             counts = counts.loc[:, names]
         counts = counts.to_numpy()
     t, obs, grid, values = _fit.trajectory(counts, p)
+    noise = None if solver == "raw" else _regularize.variance(t, obs)
     selected[:] = _fit.select_all(obs)
     clock, rows, plot, rates, basis = _fit.basis_grid(t, grid, values)
     time = clock - clock[0]
@@ -45,8 +47,13 @@ def _group(counts, names, group, mode, audit, raw, selected, zeros):
         if len(src):
             joint = np.r_[j, src]
             direction = int(np.sign(values[-1, j]-values[0, j]))
-            model = _fit.Target(time, rows, plot, obs[:, j], float(values[0, j]), direction,
+            args = (time, rows, plot, obs[:, j], float(values[0, j]), direction,
                                 rates, knot_rates, joint, basis[:, joint])
+            if solver == "raw":
+                model = _fit.Target(*args)
+            else:
+                model = _regularize.Regularized(*args, solver=solver, noise=noise[j])
+                info.append((group, gene, len(src), noise[j], model.effective_dim, model.branch))
             effect, repeated = model.fit()
             if repeated:
                 repeats.append(gene)
@@ -95,13 +102,16 @@ def attribute(curves, weights, names, matching='contrast'):
     return pd.DataFrame(weighted(curves, weights, present, matching), index=names)
 
 
-def run(xs, names, mode='quick', matching='contrast'):
+def run(xs, names, mode='quick', matching='contrast', *, solver='raw'):
     """Fit two cell-by-gene matrices; use full for an all-target KKT comparison."""
     names = list(names)
     if len(names) < 2 or len(set(names)) != len(names):
         raise ValueError('Supply at least two distinct genes without duplicate names.')
     if mode not in ('off', 'quick', 'full'):
         raise ValueError(mode)
+    if solver not in ("raw", "spectral", "balanced"):
+        raise ValueError("solver must be raw, spectral or balanced")
+    info = []
     first, second = xs
     start = perf_counter()
     audit = []
@@ -109,7 +119,7 @@ def run(xs, names, mode='quick', matching='contrast'):
     raw = np.zeros((2, p, p, 30))
     selected = np.empty((2, p, p), bool)
     zero = np.zeros_like(selected)
-    groups = [_group(x, names, i, mode, audit, raw[i], selected[i], zero[i])
+    groups = [_group(x, names, i, mode, audit, raw[i], selected[i], zero[i], solver, info)
               for i, x in enumerate((first, second))]
     grids, repeats = zip(*groups)
     grid = np.stack(grids)
@@ -118,7 +128,9 @@ def run(xs, names, mode='quick', matching='contrast'):
     active = selected & ~zero
     curves, weights, nodes = _align(grid, raw, active)
     scores = pd.DataFrame(weighted(curves, weights, active.any(axis=0), matching), index=names)
+    columns = ["group", "target", "degree", "noise", "effective_dim", "solver"]
+    diagnostics = pd.DataFrame(info, columns=columns) if solver != "raw" else None
     end = perf_counter()
     elapsed = dict(fit=built-start-checked, kkt=checked, attribution=end-built, total=end-start)
     return Network(grid, raw, selected, zero, curves, weights, scores, audit, elapsed,
-                   list(repeats), nodes, matching)
+                   list(repeats), nodes, matching, diagnostics)

@@ -209,6 +209,6 @@ def trace(fit, *, layers=LAYERS, max_dim=2, max_paths=100_000, representatives=T
     return Trace(fit, edges, bars, betti, reps, elapsed)
 
 
-def analyze(xs, names, *, mode='quick', matching='contrast', **options):
+def analyze(xs, names, *, mode='quick', matching='contrast', solver='raw', **options):
     """Two expression matrices -> qdODE -> five terms -> GLMY."""
-    return trace(run(xs, names, mode=mode, matching=matching), **options)
+    return trace(run(xs, names, mode=mode, matching=matching, solver=solver), **options)

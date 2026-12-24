@@ -2,9 +2,31 @@
 
 **Five-term decomposition of qdODE network rewiring and persistent GLMY path homology**
 
-Jiaqi Tang · Version 0.3.0 · [Software series](https://doi.org/10.5281/zenodo.25317578) · [Mathematical appendix](docs/Mathematical-appendix.md) · [Numerical study](docs/Numerical-study.md)
+Jiaqi Tang · Version 0.4.0 · [Software series](https://doi.org/10.5281/zenodo.25317578) · [Mathematical appendix](docs/Mathematical-appendix.md) · [Numerical study](docs/Numerical-study.md)
 
-Compensating changes in upstream inputs can leave the net contribution to a target gene unchanged. **idop-rewire** compares the contribution of each source across two cell populations using quasi-dynamic ordinary differential equations (qdODEs). It partitions the integrated change at each target and traces each component through a directed network by persistent path homology.
+Two cell populations can receive similar total input to a target gene even when different upstream genes supply it. **idop-rewire** estimates signed contributions along the expression index (EI), partitions the change between cell populations into five components, and locates the affected paths in a directed network using persistent GLMY homology.
+
+## Estimating contributions from similar gene trajectories
+
+Consider two upstream genes with unit-length, drift-adjusted source profiles and inner product $\rho$. Holding the other terms fixed, the two-source least-squares model with isotropic residuals gives
+
+$$
+\frac{\operatorname{Var}(\widehat b_1-\widehat b_2)}
+     {\operatorname{Var}(\widehat b_1+\widehat b_2)}
+=\frac{1+\rho}{1-\rho}.
+$$
+
+At $\rho=0.99$, the estimated difference has **199 times the variance** of the estimated sum. Version 0.4.0 uses expression variation at identical or neighboring EI values to regularize this allocation in two ways.
+
+| Solver | Estimation principle | Measured outcome |
+|---|---|---|
+| `spectral` | Shrink weakly supported singular directions more strongly | **22.71% lower mean split-half error** than v0.3.0; lower error in 54 of 60 paired splits |
+| `balanced` | Separate common and contrasting source contributions | **53.86% vs 40.89%** dominant-component recovery in 3,600 noisy simulated pairs |
+| `raw` | Fixed regularization | Default v0.3.0 estimator |
+
+**Runtime.** Across three single-cell comparisons, the summed median time from expression matrices through six GLMY layers fell from 22.56 s to 20.80 s with `spectral` and 19.17 s with `balanced`. Peak working sets were approximately 230 MiB.
+
+[Mathematical derivations](docs/Solver-derivations.md) · [Results by dataset and mechanism](docs/Solver-benchmark.md) · [Simulation code](benchmark_solvers.py)
 
 ## Functional decomposition
 
@@ -42,7 +64,7 @@ $$
 
 The total layer uses the integrated squared discrepancy of each edge. The five component layers use $|\Delta_k(e)|$, with signed sensitivities retained in the edge table. Positive weights enter in ascending order, with ties entering together. Regular path homology over $\mathbb F_2$ yields intervals and representative cycles through degree two.
 
-In GSE181919, two routes from KRT19 to CDH1 form a degree-one representative in the source-replacement layer. Masking all five steps jointly yields a source sensitivity of 0.107281. Summing the single-edge sensitivities yields 0.143450, illustrating the nonadditivity of source replacement. The [numerical study](docs/Numerical-study.md) reconstructs this comparison from the [interval](results/intervals.csv) and [edge](results/edges.csv) tables.
+In the default GSE181919 fit, two routes from KRT19 to CDH1 form a degree-one representative in the source-replacement layer. Masking all five steps jointly yields a source sensitivity of 0.107281. Summing the single-edge sensitivities yields 0.143450, illustrating the nonadditivity of source replacement. The [numerical study](docs/Numerical-study.md) reconstructs this comparison from the [interval](results/intervals.csv) and [edge](results/edges.csv) tables.
 
 ## Installation and analysis
 
@@ -53,14 +75,15 @@ python -m pip install .
 python -m idop_rewire
 ```
 
-The executable example fits two synthetic populations of 80 cells each. Source replacement accounts for approximately 76.96% of the squared discrepancy at target B in the reference environment.
+The command-line example uses the default solver on two synthetic populations of 80 cells each. To inspect the spectral fit and its target-level diagnostics:
 
 ```python
 from idop_rewire import PARTS, run, trace
 from idop_rewire.__main__ import counts
 
 genes = ["A", "B", "C", "D"]
-fit = run([counts(8), counts(58)], genes)
+fit = run([counts(8), counts(58)], genes, solver="spectral")
+print(fit.diagnostics)
 print(fit.scores[[*PARTS, "total"]])
 
 result = trace(fit, max_paths=120_000)
@@ -78,20 +101,20 @@ For empirical analyses, replace the two generated matrices with nonnegative cell
 
 - `run` estimates both networks, screens endpoint constraints for KKT verification, aligns the curves and returns target-level attributions. Set `mode="full"` to bypass endpoint screening.
 - `trace` computes the selected filtrations without refitting. Use `layers=("total", "source")` for a subset or `representatives=False` for intervals and Betti curves alone. The default `max_paths=100_000` bounds the number of elementary paths through degree `max_dim + 1` before branch reduction.
-- `analyze` combines the two operations. `split(X, Y)` accepts a single pair of preweighted source-by-coordinate matrices.
+- `analyze` combines the two operations and accepts the same `solver` argument as `run`. `split(X, Y)` accepts a single pair of preweighted source-by-coordinate matrices.
 
 The [v0.2.0 interfaces](https://github.com/omics-odysseus/idop-rewire/tree/v0.2.0#setup) retain their pointwise normalized statistic and original dependencies.
 
-## Numerical evaluation
+## Attribution from supplied contribution curves
 
 ```sh
-python -m unittest test_rewire test_threshold
+python -m unittest test_rewire test_threshold test_regularize
 python replay.py
 ```
 
-Calibrated contrast and strict identity locking each recovered the generating mechanism in 28,662 of 30,000 simulated pairs (95.54%). In the 6,000 source-exchange pairs, adding bilateral residuals of relative amplitude $10^{-6}$ left the recovery count at 5,675 under calibrated contrast. Strict locking yielded zero correct assignments after perturbation.
+With the contribution curves supplied directly, calibrated contrast and strict identity locking each recovered the generating mechanism in 28,662 of 30,000 simulated pairs (95.54%). In the 6,000 source-exchange pairs, adding bilateral residuals of relative amplitude $10^{-6}$ left the recovery count at 5,675 under calibrated contrast. Strict locking yielded zero correct assignments after perturbation.
 
-The [calibration study](results/thresholds.csv) compares 14 settings. The single-cell analyses report [target-level decompositions](results/targets.csv) and [filtration summaries](results/layers.csv) for three contrasts.
+The [calibration study](results/thresholds.csv) compares 14 settings. The default-solver single-cell analyses report [target-level decompositions](results/targets.csv) and [filtration summaries](results/layers.csv) for three contrasts.
 
 ## Attribution and licensing
 
