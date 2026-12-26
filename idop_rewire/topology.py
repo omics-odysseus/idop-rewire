@@ -6,10 +6,11 @@ from math import fsum
 import numpy as np
 import pandas as pd
 
-from ._glmy import barcode
+from . import _glmy, _terminal
 from scipy.optimize import linear_sum_assignment
 from .matching import PARTS, _divide, _release
 from .pipeline import Network, run
+from .joint import joint
 
 
 LAYERS = ('total', *PARTS)
@@ -123,6 +124,11 @@ class Trace:
     betti: pd.DataFrame
     representatives: list
     elapsed: dict
+    backend: str = "python"
+
+    def joint(self, layer="source", *, backend="auto"):
+        """Return constant positive joint-loss runs in one edge layer."""
+        return joint(self.edges, layer=layer, backend=backend)
 
     def curve(self, source, target):
         names = self.network.scores.index
@@ -176,7 +182,7 @@ class Trace:
         return view
 
 
-def trace(fit, *, layers=LAYERS, max_dim=2, max_paths=100_000, representatives=True):
+def trace(fit, *, layers=LAYERS, max_dim=2, max_paths=100_000, representatives=True, backend="auto"):
     """Total change and signed leave-one-edge-out sensitivities; use magnitudes for GLMY."""
     if isinstance(layers, str):
         layers = (layers,)
@@ -184,6 +190,8 @@ def trace(fit, *, layers=LAYERS, max_dim=2, max_paths=100_000, representatives=T
     if not layers or not set(layers).issubset(LAYERS):
         raise ValueError(f"Choose one or more of {LAYERS}.")
     start = perf_counter()
+    backend = _terminal.resolve(backend, len(fit.scores), max_dim)
+    barcode = _terminal.barcode if backend == "native" else _glmy.barcode
     edges, s, t = _edges(fit)
     labels = fit.scores.index.tolist()
     ablated = perf_counter()
@@ -206,9 +214,11 @@ def trace(fit, *, layers=LAYERS, max_dim=2, max_paths=100_000, representatives=T
     bars = pd.DataFrame(intervals, columns=['layer','dimension','number','birth','death'])
     betti = pd.concat(curves, ignore_index=True)
     elapsed['trace'] = perf_counter()-start
-    return Trace(fit, edges, bars, betti, reps, elapsed)
+    return Trace(fit, edges, bars, betti, reps, elapsed, backend)
 
 
-def analyze(xs, names, *, mode='quick', matching='contrast', solver='raw', **options):
+def analyze(xs, names, *, mode='quick', matching='contrast', solver='raw',
+            compression='auto', **options):
     """Two expression matrices -> qdODE -> five terms -> GLMY."""
-    return trace(run(xs, names, mode=mode, matching=matching, solver=solver), **options)
+    return trace(run(xs, names, mode=mode, matching=matching, solver=solver,
+                     compression=compression), **options)

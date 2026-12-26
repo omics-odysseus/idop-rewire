@@ -5,7 +5,7 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 
-from . import _fit, _kkt, _regularize
+from . import _fit, _kkt, _regularize, _qr
 from .matching import weighted
 
 
@@ -24,9 +24,10 @@ class Network:
     nodes: np.ndarray
     matching: str = "contrast"
     diagnostics: pd.DataFrame | None = None
+    reductions: dict | None = None
 
 
-def _group(counts, names, group, mode, audit, raw, selected, zeros, solver, info):
+def _group(counts, names, group, mode, audit, raw, selected, zeros, solver, info, compression, reductions):
     p = len(names)
     if isinstance(counts, pd.DataFrame):
         if not counts.columns.is_unique or len(counts.columns) != p or not counts.columns.isin(names).all():
@@ -40,6 +41,13 @@ def _group(counts, names, group, mode, audit, raw, selected, zeros, solver, info
     clock, rows, plot, rates, basis = _fit.basis_grid(t, grid, values)
     time = clock - clock[0]
     knot_rates = rates[plot]
+    bank = None
+    compact = compression == "qr" or (compression == "auto" and solver == "raw")
+    if compact and len(t) > len(grid)+1 and selected.any():
+        try:
+            bank = _qr.Projector(t, grid, knot_rates)
+        except (ArithmeticError, np.linalg.LinAlgError):
+            pass
     repeats = []
     for j, gene in enumerate(names):
         src = np.flatnonzero(selected[j])
@@ -54,7 +62,12 @@ def _group(counts, names, group, mode, audit, raw, selected, zeros, solver, info
             else:
                 model = _regularize.Regularized(*args, solver=solver, noise=noise[j])
                 info.append((group, gene, len(src), noise[j], model.effective_dim, model.branch))
-            effect, repeated = model.fit()
+            if bank is None or getattr(model, "exact", None) is not None:
+                effect, repeated = model.fit()
+                path = "original"
+            else:
+                (effect, repeated), path = _qr.fit(model, bank, solver)
+            reductions[group, gene] = path
             if repeated:
                 repeats.append(gene)
             raw[j, src] = effect
@@ -102,8 +115,15 @@ def attribute(curves, weights, names, matching='contrast'):
     return pd.DataFrame(weighted(curves, weights, present, matching), index=names)
 
 
-def run(xs, names, mode='quick', matching='contrast', *, solver='raw'):
-    """Fit two cell-by-gene matrices; use full for an all-target KKT comparison."""
+def run(xs, names, mode='quick', matching='contrast', *, solver='raw', compression='auto'):
+    """Fit two cell-by-gene matrices. Auto compression accelerates raw fits.
+
+    Use compression='off' for the original solver or 'qr' to try compression
+    with any estimator. Mode 'full' requests KKT checks for every target.
+    """
+    if compression not in ("auto", "off", "qr"):
+        raise ValueError("compression must be auto, off or qr")
+    reductions = {}
     names = list(names)
     if len(names) < 2 or len(set(names)) != len(names):
         raise ValueError('Supply at least two distinct genes without duplicate names.')
@@ -119,7 +139,7 @@ def run(xs, names, mode='quick', matching='contrast', *, solver='raw'):
     raw = np.zeros((2, p, p, 30))
     selected = np.empty((2, p, p), bool)
     zero = np.zeros_like(selected)
-    groups = [_group(x, names, i, mode, audit, raw[i], selected[i], zero[i], solver, info)
+    groups = [_group(x, names, i, mode, audit, raw[i], selected[i], zero[i], solver, info, compression, reductions)
               for i, x in enumerate((first, second))]
     grids, repeats = zip(*groups)
     grid = np.stack(grids)
@@ -133,4 +153,4 @@ def run(xs, names, mode='quick', matching='contrast', *, solver='raw'):
     end = perf_counter()
     elapsed = dict(fit=built-start-checked, kkt=checked, attribution=end-built, total=end-start)
     return Network(grid, raw, selected, zero, curves, weights, scores, audit, elapsed,
-                   list(repeats), nodes, matching, diagnostics)
+                   list(repeats), nodes, matching, diagnostics, reductions)

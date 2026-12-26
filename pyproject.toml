@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "idop-rewire"
-version = "0.4.0"
+version = "0.5.0"
 description = "Five-term decomposition of qdODE network rewiring and persistent GLMY path homology"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -22,6 +22,7 @@ dependencies = [
 
 [tool.setuptools]
 packages = ["idop_rewire"]
+include-package-data = false
 
 [project.urls]
 Repository = "https://github.com/omics-odysseus/idop-rewire"

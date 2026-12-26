@@ -208,7 +208,7 @@ class Target:
                 return np.asarray(w.value, dtype=float)
         raise RuntimeError('Could not solve the constrained target fit.')
 
-    def weights(self, condensed):
+    def weights(self, condensed, *, optimize=solve):
         if self.cap == 0 or not self.limit.any():
             return np.zeros_like(self.limit)
         G, h, ids = self.constraints(condensed)
@@ -218,7 +218,7 @@ class Target:
             if sign < 0:
                 G[first_cross:] *= -1
             for relaxed in (False, True):
-                fit = solve(self, G, h, relaxed)
+                fit = optimize(self, G, h, relaxed)
                 if condensed and not relaxed:
                     self.trials[sign] = ids, fit
                 if fit.success and np.all(G @ fit.x - h >= -1e-7):
@@ -229,13 +229,17 @@ class Target:
                 value = float(self.score(w)[0])
             if value < best_value:
                 best_value, best = value, w
+        return self.unscale(best)
+
+    def unscale(self, best):
         wf, we = np.frexp(best / self.norms)
         yf, ye = np.frexp(self.scale)
         pf, pe = np.frexp(self.peak)
         return np.ldexp(wf * yf / pf, we + ye - pe)
 
-    def effects(self, condensed):
-        w = self.weights(condensed)
+    def effects(self, condensed, w=None):
+        if w is None:
+            w = self.weights(condensed)
         own = self.time*w[0] + self.basis[:, 0]*w[1]
         ext = self.basis[:, 1:]*w[2:]
         z = np.column_stack((own, ext))
