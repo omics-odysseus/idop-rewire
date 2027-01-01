@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "idop-rewire"
-version = "0.5.0"
-description = "Five-term decomposition of qdODE network rewiring and persistent GLMY path homology"
+version = "0.6.0"
+description = "qdODE network rewiring, persistent GLMY path homology and source cooperation"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{name = "Jiaqi Tang"}]

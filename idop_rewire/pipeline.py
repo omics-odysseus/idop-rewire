@@ -37,7 +37,7 @@ def _group(counts, names, group, mode, audit, raw, selected, zeros, solver, info
         counts = counts.to_numpy()
     t, obs, grid, values = _fit.trajectory(counts, p)
     noise = None if solver == "raw" else _regularize.variance(t, obs)
-    selected[:] = _fit.select_all(obs)
+    selected[:] = _fit.select_all(obs, gram=(compression != 'off' and solver == 'raw'))
     clock, rows, plot, rates, basis = _fit.basis_grid(t, grid, values)
     time = clock - clock[0]
     knot_rates = rates[plot]

@@ -1,4 +1,4 @@
-"""Small example: two groups, 80 cells each, four genes."""
+"""Self-contained examples for expression analysis and higher-order SSCR."""
 import numpy as np
 from threadpoolctl import threadpool_limits
 
@@ -25,5 +25,25 @@ def main():
     print(linked.betti.groupby('layer', sort=False)[['b0','b1','b2']].max().to_string())
 
 
+def sscr_demo():
+    import pandas as pd
+    from . import higher_joint, joint
+
+    arms = [(u, v, 1.) for g in "ABC" for u, v in (("x", g), (g, "y"))]
+    edges = pd.DataFrame(arms + [("y", "x", 2.)], columns=["source", "target", "weight"])
+    pairs = joint(edges, "weight")
+    triples = higher_joint(edges, "weight", orders=(3,)).intervals
+    print("Three parallel routes x -> {A, B, C} -> y; y -> x closes the cycle at 2.")
+    print("Pairs with positive joint loss:", len(pairs[["gene_i", "gene_j"]].drop_duplicates()))
+    print(triples[["genes", "start", "q", "loss"]].to_string(index=False))
+
+
 if __name__ == '__main__':
-    main()
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sscr", action="store_true", help="Run the three-route deletion example.")
+    if parser.parse_args().sscr:
+        sscr_demo()
+    else:
+        main()

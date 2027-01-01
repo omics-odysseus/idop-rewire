@@ -91,8 +91,8 @@ def trajectory(counts, n_genes):
     return t, obs, knots, grid
 
 
-def select_all(obs):
-    """Single-window standardized LASSO. Replace only the newly omitted column."""
+def select_all(obs, *, gram=False):
+    """Cyclic LASSO in original gene order, optionally sharing the cross-products."""
     n, p = obs.shape
     scale = obs.std(axis=0)
     scale[scale == 0] = 1.
@@ -100,13 +100,45 @@ def select_all(obs):
     z /= scale
     # Same second centering as Lasso(fit_intercept=True) on the standardized columns.
     z -= z.mean(axis=0)
+    z = np.asfortranarray(z)
+    tol = 1e-5
+    if gram and n > p:
+        cross = z.T @ z
+        # Exact or near-duplicate predictors can exchange their active status.
+        off = np.triu(np.abs(cross), 1)
+        gram = off.max() < n * (1 - np.sqrt(np.finfo(float).eps))
+        del off
+    else:
+        gram = False
+    if gram:
+        ix = np.arange(1, p)
+        G = cross[1:, 1:].copy(order='C')
     design = z[:, 1:].copy(order='F')
     keep = np.zeros((p, p), dtype=bool)
     for j in range(p):
         if j:
             design[:, j-1] = z[:, j-1]
-        coef = lasso_path(design, z[:, j], alphas=[.1], copy_X=False, precompute=False,
-                          max_iter=100_000, tol=1e-5)[1][:, 0]
+        direct = not gram
+        if gram:
+            if j:
+                ix[j-1] = j-1
+                G[j-1, :] = cross[j-1, ix]
+                G[:, j-1] = cross[ix, j-1]
+            xy = cross[ix, j]
+            if cross[j, j] == 0:
+                continue
+            _, betas, gaps, iterations = lasso_path(
+                design, z[:, j], alphas=[.1], copy_X=False, precompute=G, Xy=xy,
+                check_input=False, max_iter=100_000, tol=tol, return_n_iter=True)
+            coef = betas[:, 0]
+            # Near an active-set boundary, repeat the original observation-space solve.
+            margin = .1 - np.abs(xy - G @ coef) / n
+            direct = (iterations[0] == 100_000 or not np.isfinite(gaps[0])
+                      or not np.isfinite(margin).all()
+                      or np.any(np.where(coef == 0., margin, np.abs(coef)) <= tol))
+        if direct:
+            coef = lasso_path(design, z[:, j], alphas=[.1], copy_X=False, precompute=False,
+                              max_iter=100_000, tol=tol)[1][:, 0]
         keep[j, :j] = coef[:j]*(scale[j]/scale[:j]) != 0.
         keep[j, j+1:] = coef[j:]*(scale[j]/scale[j+1:]) != 0.
     return keep
@@ -154,10 +186,11 @@ class Target:
         self.peak = np.max(np.abs(design), axis=0)
         self.peak[self.peak == 0] = 1.
         design /= self.peak
-        self.norms = np.linalg.norm(design[rows], axis=0)
+        self.X = design[rows]
+        self.norms = np.linalg.norm(self.X, axis=0)
         self.norms[self.norms == 0] = 1.
-        design /= self.norms
-        self.X, self.final = design[rows], design[-1]
+        self.X /= self.norms
+        self.final = design[-1] / self.norms
         self.y = y-initial
         self.scale = max(float(np.max(np.abs(self.y))), abs(initial)) or 1.
         self.y /= self.scale

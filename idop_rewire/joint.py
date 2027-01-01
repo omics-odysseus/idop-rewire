@@ -155,13 +155,7 @@ def _runs(n, arcs, engine):
     return _python(n, arcs)
 
 
-def joint(edges, layer='source', *, backend='auto'):
-    """Positive H1 joint-loss dimensions on [start, stop), one network per call.
-
-    Use a Trace edge table or layer='weight' for source/target/weight.
-    Equal absolute scores enter together. Zero is absent; stop=inf denotes
-    a run reaching the final level, not persistence of a particular class.
-    """
+def _filtration(edges, layer, backend):
     if backend not in ('auto', 'native', 'python'):
         raise ValueError("backend must be auto, native or python")
     if layer not in ('total', 'weight', *PARTS):
@@ -183,8 +177,22 @@ def joint(edges, layer='source', *, backend='auto'):
     m = len(uv)
     arcs = [(int(ids[k]), int(ids[k+m]), int(codes[k])+1) for k in np.argsort(codes, kind='stable')]
     times = np.r_[0., levels, np.inf]
-    items = _runs(len(genes), arcs, engine) if m else ()
+    return genes, arcs, times, engine
+
+
+def _pairs(genes, arcs, times, engine, layer):
+    items = _runs(len(genes), arcs, engine) if arcs else ()
     rows = [(genes[i], genes[j], times[a], times[b], int(q)) for i,j,a,b,q in items]
     result = pd.DataFrame(rows, columns=['gene_i','gene_j','start','stop','q'])
     result.attrs.update(backend=engine, layer=layer)
     return result
+
+
+def joint(edges, layer='source', *, backend='auto'):
+    """Positive H1 joint-loss dimensions on [start, stop), one network per call.
+
+    Use a Trace edge table or layer='weight' for source/target/weight.
+    Equal absolute scores enter together. Zero is absent; stop=inf denotes
+    a run reaching the final level, not persistence of a particular class.
+    """
+    return _pairs(*_filtration(edges, layer, backend), layer)

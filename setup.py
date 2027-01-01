@@ -12,7 +12,8 @@ if native:
             define_macros=[("Py_LIMITED_API", "0x030B0000")], py_limited_api=True,
             extra_compile_args=flags,
         )
-        for name, source in [("_sweep", "terminal.cpp"), ("_sscr", "sscr.cpp")]
+        for name, source in [("_sweep", "terminal.cpp"), ("_sscr", "sscr.cpp"),
+                             ("_higher", "higher.cpp"), ("_point_core", "point_core.cpp")]
     ]
     setup(ext_modules=modules, options={"bdist_wheel": {"py_limited_api": "cp311"}})
 else:

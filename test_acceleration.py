@@ -12,6 +12,27 @@ from idop_rewire.__main__ import counts
 
 
 class TestIntegralSpace(unittest.TestCase):
+    def test_shared_lasso_support(self):
+        rng = np.random.default_rng(725)
+        for n, p in ((40, 50), (640, 30)):
+            z = rng.normal(size=(n, p))
+            z[:, 1:] += .5 * z[:, :1]
+            for duplicate in (False, True):
+                if duplicate:
+                    z[:, -1] = -z[:, 1]
+                np.testing.assert_array_equal(_fit.select_all(z), _fit.select_all(z, gram=True))
+
+    def test_lasso_support_boundaries(self):
+        rng = np.random.default_rng(512)
+        Q = np.linalg.qr(np.column_stack((np.ones(256), rng.normal(size=(256, 4)))))[0]
+        a, b, c, d = Q[:, 1:].T
+        for rho in (.1 - 1e-12, .1, .1 + 1e-12):
+            z = np.column_stack((a, rho*a + np.sqrt(1-rho**2)*b, c, d, c+d))
+            expected = _fit.select_all(z)
+            np.testing.assert_array_equal(_fit.select_all(z, gram=True), expected)
+            const = _fit.select_all(np.column_stack((z, np.ones(256))), gram=True)
+            self.assertFalse(const[-1].any() or const[:, -1].any())
+
     def test_integral_loss_and_gradient(self):
         rng = np.random.default_rng(260427)
         for n in (18, 280, 1500):
@@ -76,6 +97,20 @@ class TestIntegralSpace(unittest.TestCase):
             if _terminal._sweep is None:
                 with self.assertRaises(RuntimeError):
                     trace(z.network, backend='native')
+
+
+class TestMissingShortcuts(unittest.TestCase):
+    def test_ordered_chains(self):
+        # A>C is either permanently absent, tied with a path, or present later.
+        for date in (None, 2., 5.):
+            graph = {(0, 1): 1., (1, 2): 2., (0, 3): 1., (3, 2): 2.,
+                     (2, 1): 3., (2, 4): 3., (4, 0): 4.}
+            if date is not None:
+                graph[0, 2] = date
+            for want in (False, True):
+                short, long = [_glmy.barcode('ABCDE', graph, d, representatives=want)
+                               for d in (1, 2)]
+                self.assertEqual(short, [row for row in long if row[0] < 2])
 
 
 @unittest.skipUnless(_terminal._sweep, 'native wheel required')

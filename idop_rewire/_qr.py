@@ -177,8 +177,10 @@ def resolved_face(sm, a):
     on=a.mu>0
     B=a.C[on]
     p=len(a.x)
+    if len(B) > p:
+        return False
     _,s,V=np.linalg.svd(B,full_matrices=True)
-    if len(B) > p or len(s) and s[-1] <= np.sqrt(EPS)*s[0]:
+    if len(s) and s[-1] <= np.sqrt(EPS)*s[0]:
         return False
     Z=V[len(s):].T
     if not Z.size:

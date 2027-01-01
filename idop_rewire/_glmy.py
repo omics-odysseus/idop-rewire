@@ -118,12 +118,32 @@ def _reduce(degree, stream, faces, alive, labels, want, last, rows):
     index = {face: j for j, face in enumerate(faces)}
     reducers = {}
     paths, births = [], {}
+    terminal_h1 = last and degree == 2
+    missing = {}
     for j, (path, t) in enumerate(stream):
         if not last:
             paths.append(path)
-        col = 0
-        for f in _faces(path):
-            col ^= 1 << index.setdefault(f, len(index))
+        if terminal_h1:
+            a, b, c = path
+            left, right = index[a, b], index[b, c]
+            if a == c:
+                col = (1 << left) ^ (1 << right)
+            else:
+                # The index includes later edges. Only a permanently missing
+                # shortcut pivots above every edge; its first path cancels it.
+                shortcut = index.get((a, c))
+                if shortcut is None:
+                    first = missing.get((a, c))
+                    if first is None:
+                        missing[a, c] = left, right
+                        continue
+                    col = (1 << left) ^ (1 << right) ^ (1 << first[0]) ^ (1 << first[1])
+                else:
+                    col = (1 << left) ^ (1 << right) ^ (1 << shortcut)
+        else:
+            col = 0
+            for f in _faces(path):
+                col ^= 1 << index.setdefault(f, len(index))
         tag = (1 << j) if want and not last else 0
         while col:
             pivot = col.bit_length()-1

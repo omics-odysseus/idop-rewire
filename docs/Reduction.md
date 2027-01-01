@@ -2,6 +2,18 @@
 
 ## 1. Integrated coordinates
 
+### Shared LASSO products
+
+For standardized observations $Z$, define $C=Z^\top Z$. For response $j$ and ordered predictors $I=\{1,\ldots,p\}\setminus\{j\}$, the quadratic loss is
+
+$$
+\frac{C_{jj}-2b^\top C_{Ij}+b^\top C_{II}b}{2n}.
+$$
+
+The raw solver reuses these products when $n>p$ and compression is enabled. Moving to the next response replaces a single row and column of the predictor Gram matrix. The fitting penalty remains $0.1\lVert b\rVert_1$. Near-duplicate predictors or an active coefficient or inactive dual margin within solver tolerance trigger direct observation-space screening. The two implementations have the same objective, with different floating-point evaluation orders.
+
+### Integrated basis
+
 For each population, let $t_i=\log(1+\mathrm{EI}_i)$, with one row per observation, including tied values. The original fitter interpolates normalized rates linearly between $K=30$ knots. Let $\phi_k$ be the corresponding hat functions and define
 
 $$
@@ -49,6 +61,10 @@ $$
 An auxiliary nonnegative least-squares problem proposes both branches. The code evaluates the bound using the observation design, with feasibility slack and floating-point margins. A proposed winner is accepted only after its original objective clears the opposite lower bound. Otherwise the original solver evaluates the branches. Endpoint KKT verification can separately request a missing sign. The screen concerns the **total external rate** of a target, not the sign assigned to every source.
 
 ## 3. Terminal regular path boundary
+
+For terminal $H_1$ reduction a two-step path has at most one permanently missing face. Its first occurrence fixes the pivot above all allowed edges. Subsequent paths with the same missing shortcut cancel that pivot by adding the first path's two edge coordinates over $\mathbb F_2$. A shortcut appearing later in the filtration retains its actual row. This preserves the original order of columns and representatives.
+
+The cooperation pipeline reuses one filtered graph and one boundary index across source assignments, participation, changes in freedom and withdrawal experiments. Within a release event, an identical set of withheld arrows and filtration endpoints defines a single coordinate system. Team restrictions are applied to its columns before solving for local freedoms.
 
 For a network with persistent homology requested through degree two, the terminal operation is reduction of $\partial_3$. The C++17 kernel enumerates regular three-paths in insertion order, represents the active column by 64-bit words, and stores sparse tails for pivot columns.
 
